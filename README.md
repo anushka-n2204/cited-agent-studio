@@ -17,3 +17,8 @@
 * **Zero-Trust API Execution:** Propagates user identity tokens (OAuth/OIDC) for downstream RBAC enforcement and pauses write actions for Human-in-the-Loop (HITL) confirmation.
 * **Full-Stack Observability:** End-to-end OpenTelemetry tracing across frontend interactions, LLM reasoning steps, tool latency, and database queries.
 * **Portable Deployment:** Containerized with Docker and packaged via Helm for cloud, hybrid, or air-gapped on-premises Kubernetes clusters.
+
+## Architecture & Build Plan
+
+See [BLUEPRINT.md](./BLUEPRINT.md) for the full system architecture, security model, observability design, and sequential build plan.
+
