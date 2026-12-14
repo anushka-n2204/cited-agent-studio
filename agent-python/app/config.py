@@ -1,6 +1,7 @@
 """Application configuration loaded via environment variables."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,6 +28,19 @@ class Settings(BaseSettings):
     health_check_timeout_seconds: float = 2.0
     stream_token_delay_seconds: float = 0.02
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    # OpenRouter / OpenAI-compatible LLM & Embedding settings
+    llm_base_url: str = "https://openrouter.ai/api/v1"
+    llm_api_key: str = ""
+    llm_model: str = "openai/gpt-4o-mini"
+    openrouter_site_url: str = "http://localhost:5173"
+    openrouter_app_name: str = "Cited Agent Studio"
+
+    embedding_provider: Literal["auto", "openai_compatible", "local"] = "auto"
+    embedding_base_url: str = "https://openrouter.ai/api/v1"
+    embedding_api_key: str = ""
+    embedding_model: str = "openai/text-embedding-3-small"
+    embedding_dimensions: int = 1536
 
 
 @lru_cache
