@@ -1,9 +1,10 @@
 """FastAPI application entrypoint for the AI Agent Orchestration Service."""
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.routers import health
+from app.routers import agent, health
 
 
 def create_app() -> FastAPI:
@@ -16,7 +17,16 @@ def create_app() -> FastAPI:
         version=settings.app_version,
     )
 
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
     application.include_router(health.router)
+    application.include_router(agent.router)
 
     @application.get("/", tags=["meta"])
     async def root() -> dict[str, str]:

@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     )
     redis_url: str = "redis://localhost:6379/0"
     health_check_timeout_seconds: float = 2.0
+    stream_token_delay_seconds: float = 0.02
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
 
 @lru_cache
