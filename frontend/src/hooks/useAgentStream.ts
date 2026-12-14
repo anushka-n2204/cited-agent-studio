@@ -9,6 +9,23 @@ import type {
 import { parseSseBuffer } from "../utils/sseParser";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+let cachedBearerToken: string | null = import.meta.env.VITE_AUTH_TOKEN ?? null;
+
+async function getBearerToken(): Promise<string> {
+  if (cachedBearerToken) return cachedBearerToken;
+
+  const response = await fetch(`${API_BASE_URL}/api/v1/auth/dev-token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sub: "dev_admin", role: "dev_admin" }),
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to obtain gateway session token (${response.status})`);
+  }
+  const data = (await response.json()) as { access_token: string };
+  cachedBearerToken = data.access_token;
+  return cachedBearerToken;
+}
 
 function upsertStep(steps: StepUpdateData[], incoming: StepUpdateData): StepUpdateData[] {
   const existingIndex = steps.findIndex((s) => s.step_id === incoming.step_id);
@@ -147,11 +164,13 @@ export function useAgentStream(
       setIsStreaming(true);
 
       try {
+        const token = await getBearerToken();
         const response = await fetch(`${API_BASE_URL}/api/v1/agent/stream`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Accept: "text/event-stream",
+            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
             query: trimmed,
@@ -160,6 +179,9 @@ export function useAgentStream(
           signal: controller.signal,
         });
 
+        if (response.status === 401) {
+          cachedBearerToken = null;
+        }
         if (!response.ok) {
           throw new Error(`Stream request failed (${response.status} ${response.statusText})`);
         }
@@ -226,11 +248,15 @@ export function useAgentStream(
       );
 
       try {
+        const token = await getBearerToken();
         const response = await fetch(
           `${API_BASE_URL}/api/v1/agent/workflows/${encodeURIComponent(workflowId)}/decision`,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
             body: JSON.stringify({
               approved,
               actor_sub: "dev_admin",
@@ -240,6 +266,9 @@ export function useAgentStream(
           },
         );
 
+        if (response.status === 401) {
+          cachedBearerToken = null;
+        }
         if (!response.ok) {
           const detailText = await response.text();
           throw new Error(`Decision request failed (${response.status}): ${detailText}`);
