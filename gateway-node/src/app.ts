@@ -7,6 +7,7 @@ import { loadConfig, type GatewayConfig } from "./config.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerProxyRoutes } from "./routes/proxy.js";
+import { registerGatewayMetrics, registerGatewayTracing } from "./telemetry.js";
 
 export interface BuildAppOptions {
   config?: GatewayConfig;
@@ -58,6 +59,8 @@ export async function buildGatewayApp(options: BuildAppOptions = {}): Promise<{
 
   const authService = new JwtAuthService(config);
 
+  registerGatewayTracing(app);
+  registerGatewayMetrics(app);
   registerHealthRoutes(app, config, redis);
   registerAuthRoutes(app, config, authService);
   registerProxyRoutes(app, config, authService);

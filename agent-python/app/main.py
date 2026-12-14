@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.routers import agent, health
+from app.telemetry import configure_telemetry
 
 
 def create_app() -> FastAPI:
@@ -27,6 +28,7 @@ def create_app() -> FastAPI:
 
     application.include_router(health.router)
     application.include_router(agent.router)
+    configure_telemetry(application, settings)
 
     @application.get("/", tags=["meta"])
     async def root() -> dict[str, str]:

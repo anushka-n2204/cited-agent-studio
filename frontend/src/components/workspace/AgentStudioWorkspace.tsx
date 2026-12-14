@@ -174,11 +174,14 @@ export function AgentStudioWorkspace({
                       )}
                     </div>
 
-                    {turn.workflowId && (
-                      <span className="font-mono text-mono-xs text-light-on-surface-variant tabular-nums">
-                        wf:{turn.workflowId.slice(0, 8)}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2 font-mono text-mono-xs text-light-on-surface-variant tabular-nums">
+                      {turn.traceId && (
+                        <span title={`OpenTelemetry Trace ID: ${turn.traceId}`}>
+                          trace:{turn.traceId.slice(0, 8)}
+                        </span>
+                      )}
+                      {turn.workflowId && <span>wf:{turn.workflowId.slice(0, 8)}</span>}
+                    </div>
                   </header>
 
                   {turn.error ? (

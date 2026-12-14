@@ -1,7 +1,28 @@
 import { Readable } from "node:stream";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { JwtAuthService } from "../auth/jwtVerifier.js";
 import type { GatewayConfig } from "../config.js";
+import { injectTraceHeaders } from "../telemetry.js";
+
+function buildUpstreamHeaders(
+  request: FastifyRequest,
+  rawToken: string,
+  actorSub: string,
+  actorRole: string,
+  extra: Record<string, string> = {},
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${rawToken}`,
+    "X-Actor-Sub": actorSub,
+    "X-Actor-Role": actorRole,
+    ...extra,
+  };
+  const incomingTraceparent = request.headers.traceparent;
+  if (typeof incomingTraceparent === "string" && incomingTraceparent.trim()) {
+    headers.traceparent = incomingTraceparent.trim();
+  }
+  return injectTraceHeaders(headers, request);
+}
 
 export function registerProxyRoutes(
   app: FastifyInstance,
@@ -26,13 +47,16 @@ export function registerProxyRoutes(
 
       const upstream = await fetch(`${config.agentPythonUrl}/api/v1/agent/stream`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "text/event-stream",
-          Authorization: `Bearer ${actor.rawToken}`,
-          "X-Actor-Sub": actor.sub,
-          "X-Actor-Role": actor.role,
-        },
+        headers: buildUpstreamHeaders(
+          request,
+          actor.rawToken,
+          actor.sub,
+          actor.role,
+          {
+            "Content-Type": "application/json",
+            Accept: "text/event-stream",
+          },
+        ),
         body: JSON.stringify({
           ...bodyObj,
           actor_sub: actor.sub,
@@ -58,7 +82,9 @@ export function registerProxyRoutes(
         "X-Forwarded-Actor": actor.sub,
       });
 
-      const nodeStream = Readable.fromWeb(upstream.body as unknown as import("node:stream/web").ReadableStream);
+      const nodeStream = Readable.fromWeb(
+        upstream.body as unknown as import("node:stream/web").ReadableStream,
+      );
       nodeStream.on("error", () => {
         if (!reply.raw.writableEnded) reply.raw.end();
       });
@@ -81,12 +107,13 @@ export function registerProxyRoutes(
         `${config.agentPythonUrl}/api/v1/agent/workflows/${encodeURIComponent(request.params.workflowId)}/decision`,
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${actor.rawToken}`,
-            "X-Actor-Sub": actor.sub,
-            "X-Actor-Role": actor.role,
-          },
+          headers: buildUpstreamHeaders(
+            request,
+            actor.rawToken,
+            actor.sub,
+            actor.role,
+            { "Content-Type": "application/json" },
+          ),
           body: JSON.stringify({
             ...bodyObj,
             actor_sub: actor.sub,
@@ -112,11 +139,12 @@ export function registerProxyRoutes(
       const upstream = await fetch(
         `${config.coreJavaUrl}/api/v1/orders/${encodeURIComponent(request.params.orderNumber)}`,
         {
-          headers: {
-            Authorization: `Bearer ${actor.rawToken}`,
-            "X-Actor-Sub": actor.sub,
-            "X-Actor-Role": actor.role,
-          },
+          headers: buildUpstreamHeaders(
+            request,
+            actor.rawToken,
+            actor.sub,
+            actor.role,
+          ),
         },
       );
       const text = await upstream.text();
@@ -135,11 +163,12 @@ export function registerProxyRoutes(
       const queryObj = request.query as Record<string, string | undefined>;
       const qs = queryObj.sku ? `?sku=${encodeURIComponent(queryObj.sku)}` : "";
       const upstream = await fetch(`${config.coreJavaUrl}/api/v1/inventory${qs}`, {
-        headers: {
-          Authorization: `Bearer ${actor.rawToken}`,
-          "X-Actor-Sub": actor.sub,
-          "X-Actor-Role": actor.role,
-        },
+        headers: buildUpstreamHeaders(
+          request,
+          actor.rawToken,
+          actor.sub,
+          actor.role,
+        ),
       });
       const text = await upstream.text();
       return reply

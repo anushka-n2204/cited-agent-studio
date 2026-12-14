@@ -16,6 +16,8 @@ export interface GatewayConfig {
   oidcJwksUri: string;
   oidcIssuer: string;
   oidcAudience: string;
+  otelEnabled: boolean;
+  otelTracesEndpoint: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
@@ -41,5 +43,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     oidcJwksUri: env.OIDC_JWKS_URI ?? "",
     oidcIssuer: env.OIDC_ISSUER ?? "",
     oidcAudience: env.OIDC_AUDIENCE ?? "",
+    otelEnabled: (env.OTEL_ENABLED ?? "true").toLowerCase() !== "false",
+    otelTracesEndpoint:
+      env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ?? "http://127.0.0.1:4318/v1/traces",
   };
 }

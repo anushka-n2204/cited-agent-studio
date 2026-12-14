@@ -76,6 +76,7 @@ export interface ChatTurn {
   isStreaming: boolean;
   error: string | null;
   workflowId: string | null;
+  traceId: string | null;
   approvalRequest: ApprovalRequiredData | null;
   approvalResult: ActionResultData | null;
   isDeciding: boolean;

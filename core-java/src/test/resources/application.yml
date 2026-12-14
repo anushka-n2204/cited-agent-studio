@@ -10,3 +10,7 @@ spring:
     properties:
       hibernate:
         default_schema:
+
+management:
+  tracing:
+    enabled: false

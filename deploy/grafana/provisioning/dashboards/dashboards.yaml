@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: "Cited Agent Studio Dashboards"
+    orgId: 1
+    folder: "Cited Agent Studio"
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

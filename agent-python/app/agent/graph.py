@@ -19,6 +19,7 @@ from app.agent.state import AgentState
 from app.config import Settings
 from app.rag.retriever import RetrievedSource, retrieve_relevant_chunks
 from app.schemas.stream import CitationAddedData
+from app.telemetry import current_trace_id
 from app.tools.core_java import (
     CoreToolError,
     dispatch_shipment,
@@ -323,7 +324,7 @@ def build_agent_graph(
         try:
             await audit_recorder(
                 settings,
-                trace_id=state["workflow_id"],
+                trace_id=current_trace_id(state["workflow_id"]),
                 workflow_id=state["workflow_id"],
                 actor_sub=actor_sub,
                 event_type="HITL_ACTION_EXECUTED",
@@ -355,7 +356,7 @@ def build_agent_graph(
         try:
             await audit_recorder(
                 settings,
-                trace_id=state["workflow_id"],
+                trace_id=current_trace_id(state["workflow_id"]),
                 workflow_id=state["workflow_id"],
                 actor_sub=actor_sub,
                 event_type="HITL_ACTION_REJECTED",

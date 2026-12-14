@@ -7,6 +7,7 @@ import type {
   StepUpdateData,
 } from "../types/stream";
 import { parseSseBuffer } from "../utils/sseParser";
+import { createTraceContext } from "../utils/trace";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 let cachedBearerToken: string | null = import.meta.env.VITE_AUTH_TOKEN ?? null;
@@ -138,6 +139,7 @@ export function useAgentStream(
       abortControllerRef.current = controller;
 
       const turnId = crypto.randomUUID();
+      const traceCtx = createTraceContext();
       const createdAt = new Date().toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
@@ -156,6 +158,7 @@ export function useAgentStream(
           isStreaming: true,
           error: null,
           workflowId: null,
+          traceId: traceCtx.traceId,
           approvalRequest: null,
           approvalResult: null,
           isDeciding: false,
@@ -171,6 +174,7 @@ export function useAgentStream(
             "Content-Type": "application/json",
             Accept: "text/event-stream",
             Authorization: `Bearer ${token}`,
+            traceparent: traceCtx.traceparent,
           },
           body: JSON.stringify({
             query: trimmed,
@@ -249,6 +253,7 @@ export function useAgentStream(
 
       try {
         const token = await getBearerToken();
+        const traceCtx = createTraceContext();
         const response = await fetch(
           `${API_BASE_URL}/api/v1/agent/workflows/${encodeURIComponent(workflowId)}/decision`,
           {
@@ -256,6 +261,7 @@ export function useAgentStream(
             headers: {
               "Content-Type": "application/json",
               Authorization: `Bearer ${token}`,
+              traceparent: traceCtx.traceparent,
             },
             body: JSON.stringify({
               approved,

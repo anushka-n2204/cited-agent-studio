@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     # Enterprise Core Domain Microservice (Java Spring Boot)
     core_java_base_url: str = "http://127.0.0.1:8081"
 
+    # OpenTelemetry Distributed Tracing
+    otel_enabled: bool = True
+    otel_traces_endpoint: str = "http://127.0.0.1:4318/v1/traces"
+
 
 @lru_cache
 def get_settings() -> Settings:
