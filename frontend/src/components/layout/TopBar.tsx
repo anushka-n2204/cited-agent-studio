@@ -3,6 +3,7 @@ import { Bell, BookOpenCheck, ChevronRight, PanelLeft, Search } from "lucide-rea
 interface TopBarProps {
   activeSectionLabel: string;
   citationCount: number;
+  isStreaming: boolean;
   isMobileNavOpen: boolean;
   isInspectorOpen: boolean;
   onToggleMobileNav: () => void;
@@ -12,6 +13,7 @@ interface TopBarProps {
 export function TopBar({
   activeSectionLabel,
   citationCount,
+  isStreaming,
   isMobileNavOpen,
   isInspectorOpen,
   onToggleMobileNav,
@@ -61,10 +63,20 @@ export function TopBar({
 
         <span
           role="status"
-          className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1 rounded-full border border-emerald-bright/30 bg-light-secondary-container/40 text-light-secondary font-body text-label-sm shrink-0"
+          className={`hidden sm:inline-flex items-center gap-2 px-2.5 py-1 rounded-full border font-body text-label-sm shrink-0 ${
+            isStreaming
+              ? "border-indigo-glow/40 bg-light-primary-container/60 text-light-primary"
+              : "border-emerald-bright/30 bg-light-secondary-container/40 text-light-secondary"
+          }`}
         >
-          <span className="w-2 h-2 rounded-full bg-emerald-bright animate-pulse-dot" />
-          <span className="whitespace-nowrap">Agent: Ready • Local Stack</span>
+          <span
+            className={`w-2 h-2 rounded-full animate-pulse-dot ${
+              isStreaming ? "bg-indigo-solid" : "bg-emerald-bright"
+            }`}
+          />
+          <span className="whitespace-nowrap">
+            {isStreaming ? "Agent: Streaming SSE..." : "Agent: Ready • Local Stack"}
+          </span>
         </span>
       </div>
 

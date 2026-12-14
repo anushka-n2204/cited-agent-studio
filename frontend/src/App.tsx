@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { InspectorDrawer } from "./components/layout/InspectorDrawer";
 import { Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
-import { AgentStudioShell } from "./components/workspace/AgentStudioShell";
+import { AgentStudioWorkspace } from "./components/workspace/AgentStudioWorkspace";
 import { SectionPlaceholder } from "./components/workspace/SectionPlaceholder";
+import { useAgentStream } from "./hooks/useAgentStream";
+import type { CitationAddedData } from "./types/stream";
 import type { NavSectionId, SessionSummary } from "./types/workspace";
 
 const SECTION_META: Record<
@@ -51,7 +53,7 @@ const INITIAL_SESSIONS: SessionSummary[] = [
   {
     id: "sess-refund",
     title: "Policy Query — Refund & Escalation",
-    statusLabel: "Ready for Stream",
+    statusLabel: "Live SSE Active",
     statusTone: "emerald",
   },
   {
@@ -70,6 +72,35 @@ export function App() {
   const [isInspectorOpen, setIsInspectorOpen] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 1024 : true,
   );
+  const [activeCitationId, setActiveCitationId] = useState<string | null>(null);
+
+  const handleCitationReceived = useCallback((citation: CitationAddedData) => {
+    setActiveCitationId((prev) => prev ?? citation.id);
+  }, []);
+
+  const { turns, isStreaming, sendMessage, stopStream, resetTurns } =
+    useAgentStream(handleCitationReceived);
+
+  // Gather unique citations across the current session turns (preserving latest metadata)
+  const allCitations = useMemo(() => {
+    const map = new Map<string, CitationAddedData>();
+    for (const turn of turns) {
+      for (const citation of turn.citations) {
+        map.set(citation.id, citation);
+      }
+    }
+    return Array.from(map.values());
+  }, [turns]);
+
+  const handleSelectCitation = useCallback((citationId: string) => {
+    setActiveCitationId(citationId);
+    setIsInspectorOpen(true);
+  }, []);
+
+  const handleReset = useCallback(() => {
+    resetTurns();
+    setActiveCitationId(null);
+  }, [resetTurns]);
 
   // Close mobile overlays on Escape key
   useEffect(() => {
@@ -92,7 +123,8 @@ export function App() {
     <div className="min-h-dvh h-dvh flex flex-col bg-deep-slate text-light-on-surface overflow-hidden">
       <TopBar
         activeSectionLabel={sectionInfo.label}
-        citationCount={0}
+        citationCount={allCitations.length}
+        isStreaming={isStreaming}
         isMobileNavOpen={isMobileNavOpen}
         isInspectorOpen={isInspectorOpen}
         onToggleMobileNav={() => setIsMobileNavOpen((prev) => !prev)}
@@ -114,7 +146,17 @@ export function App() {
 
         <main className="flex-1 min-w-0 flex flex-col min-h-0">
           {activeSection === "agent-studio" ? (
-            <AgentStudioShell sessionTitle={activeSession.title} />
+            <AgentStudioWorkspace
+              sessionId={activeSession.id}
+              sessionTitle={activeSession.title}
+              turns={turns}
+              isStreaming={isStreaming}
+              activeCitationId={activeCitationId}
+              onSendMessage={(query) => void sendMessage(query, activeSession.id)}
+              onStopStream={stopStream}
+              onResetTurns={handleReset}
+              onSelectCitation={handleSelectCitation}
+            />
           ) : (
             <SectionPlaceholder
               title={sectionInfo.label}
@@ -124,7 +166,13 @@ export function App() {
           )}
         </main>
 
-        <InspectorDrawer isOpen={isInspectorOpen} onClose={() => setIsInspectorOpen(false)} />
+        <InspectorDrawer
+          isOpen={isInspectorOpen}
+          citations={allCitations}
+          activeCitationId={activeCitationId}
+          onSelectCitation={handleSelectCitation}
+          onClose={() => setIsInspectorOpen(false)}
+        />
       </div>
     </div>
   );
