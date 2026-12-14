@@ -1,4 +1,4 @@
-export type StepStatus = "running" | "completed" | "failed";
+export type StepStatus = "running" | "completed" | "failed" | "awaiting_approval";
 
 export interface StepUpdateData {
   step_id: string;
@@ -21,10 +21,41 @@ export interface TokenData {
   content: string;
 }
 
+export interface ShipmentPayload {
+  orderNumber: string;
+  recipientName: string;
+  sku: string;
+  qty: number;
+  warehouse: string;
+  [key: string]: unknown;
+}
+
+export interface ApprovalRequiredData {
+  workflow_id: string;
+  action_id: string;
+  title: string;
+  description: string;
+  method: "POST" | "PUT" | "PATCH" | "DELETE";
+  endpoint: string;
+  payload: ShipmentPayload;
+  idempotency_key: string;
+  required_role: string;
+}
+
+export interface ActionResultData {
+  workflow_id: string;
+  status: "approved_executed" | "rejected";
+  message: string;
+  shipment: Record<string, unknown> | null;
+  actor_sub: string;
+  decided_at: string;
+}
+
 export interface DoneData {
   workflow_id: string;
   session_id: string;
   total_citations: number;
+  awaiting_approval?: boolean;
   finished_at: string;
 }
 
@@ -32,6 +63,7 @@ export type SseEvent =
   | { event: "step_update"; data: StepUpdateData }
   | { event: "citation_added"; data: CitationAddedData }
   | { event: "token"; data: TokenData }
+  | { event: "approval_required"; data: ApprovalRequiredData }
   | { event: "done"; data: DoneData };
 
 export interface ChatTurn {
@@ -44,4 +76,7 @@ export interface ChatTurn {
   isStreaming: boolean;
   error: string | null;
   workflowId: string | null;
+  approvalRequest: ApprovalRequiredData | null;
+  approvalResult: ActionResultData | null;
+  isDeciding: boolean;
 }

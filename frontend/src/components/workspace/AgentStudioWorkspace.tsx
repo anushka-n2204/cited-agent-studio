@@ -12,6 +12,7 @@ import {
 import type { ChatTurn } from "../../types/stream";
 import { CitedMarkdown } from "./CitedMarkdown";
 import { ExecutionTimeline } from "./ExecutionTimeline";
+import { HitlApprovalCard } from "./HitlApprovalCard";
 
 interface AgentStudioWorkspaceProps {
   sessionId: string;
@@ -20,12 +21,19 @@ interface AgentStudioWorkspaceProps {
   isStreaming: boolean;
   activeCitationId: string | null;
   onSendMessage: (query: string) => void;
+  onSubmitDecision: (
+    turnId: string,
+    workflowId: string,
+    approved: boolean,
+    modifiedPayload?: { qty?: number; warehouse?: string },
+  ) => void;
   onStopStream: () => void;
   onResetTurns: () => void;
   onSelectCitation: (citationId: string) => void;
 }
 
 const SUGGESTED_PROMPTS = [
+  "Customer reported broken item on order #ORD-8821. Check policy, verify inventory, and process replacement.",
   "What is the refund approval policy?",
   "Explain zero-trust API execution and idempotency rules",
 ];
@@ -37,6 +45,7 @@ export function AgentStudioWorkspace({
   isStreaming,
   activeCitationId,
   onSendMessage,
+  onSubmitDecision,
   onStopStream,
   onResetTurns,
   onSelectCitation,
@@ -190,6 +199,22 @@ export function AgentStudioWorkspace({
                     </p>
                   )}
                 </article>
+
+                {turn.approvalRequest && (
+                  <HitlApprovalCard
+                    request={turn.approvalRequest}
+                    result={turn.approvalResult}
+                    isDeciding={turn.isDeciding}
+                    onDecision={(approved, modifiedPayload) =>
+                      onSubmitDecision(
+                        turn.id,
+                        turn.approvalRequest!.workflow_id,
+                        approved,
+                        modifiedPayload,
+                      )
+                    }
+                  />
+                )}
               </div>
             ))
           )}

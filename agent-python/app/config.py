@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     embedding_model: str = "openai/text-embedding-3-small"
     embedding_dimensions: int = 1536
 
+    # Enterprise Core Domain Microservice (Java Spring Boot)
+    core_java_base_url: str = "http://127.0.0.1:8081"
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -1,4 +1,5 @@
 import type {
+  ApprovalRequiredData,
   CitationAddedData,
   DoneData,
   SseEvent,
@@ -52,6 +53,9 @@ export function parseSseBuffer(buffer: string): SseParseResult {
         break;
       case "token":
         events.push({ event: "token", data: parsed as TokenData });
+        break;
+      case "approval_required":
+        events.push({ event: "approval_required", data: parsed as ApprovalRequiredData });
         break;
       case "done":
         events.push({ event: "done", data: parsed as DoneData });

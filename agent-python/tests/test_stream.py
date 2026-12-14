@@ -1,8 +1,10 @@
 """Tests for the LangGraph-backed typed SSE streaming endpoint."""
 
 import json
+from contextlib import asynccontextmanager
 
 from fastapi.testclient import TestClient
+from langgraph.checkpoint.memory import MemorySaver
 
 from app.agent.graph import build_agent_graph
 from app.config import Settings, get_settings
@@ -63,12 +65,22 @@ def _parse_sse_frames(raw_body: str) -> list[tuple[str, dict]]:
 
 def test_stream_endpoint_emits_langgraph_sse_events(monkeypatch) -> None:
     app.dependency_overrides[get_settings] = _fast_offline_settings
+    memory_saver = MemorySaver()
+
+    @asynccontextmanager
+    async def fake_checkpointer(_settings):
+        yield memory_saver
 
     def fake_stream(payload, settings):
         return stream_agent_response(
             payload,
             settings,
-            graph_builder=lambda s: build_agent_graph(s, retriever_fn=_fake_retriever),
+            graph_builder=lambda s, checkpointer=None: build_agent_graph(
+                s,
+                retriever_fn=_fake_retriever,
+                checkpointer=checkpointer,
+            ),
+            checkpointer_cm_factory=fake_checkpointer,
         )
 
     monkeypatch.setattr(agent_router, "stream_agent_response", fake_stream)

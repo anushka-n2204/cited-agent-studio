@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
+  ActionResultData,
   ChatTurn,
   CitationAddedData,
   SseEvent,
@@ -33,6 +34,12 @@ export interface UseAgentStreamResult {
   turns: ChatTurn[];
   isStreaming: boolean;
   sendMessage: (query: string, sessionId?: string) => Promise<void>;
+  submitDecision: (
+    turnId: string,
+    workflowId: string,
+    approved: boolean,
+    modifiedPayload?: { qty?: number; warehouse?: string },
+  ) => Promise<void>;
   stopStream: () => void;
   resetTurns: () => void;
 }
@@ -83,6 +90,12 @@ export function useAgentStream(
               return { ...turn, citations: upsertCitation(turn.citations, sseEvent.data) };
             case "token":
               return { ...turn, answer: turn.answer + sseEvent.data.content };
+            case "approval_required":
+              return {
+                ...turn,
+                approvalRequest: sseEvent.data,
+                workflowId: sseEvent.data.workflow_id,
+              };
             case "done":
               return {
                 ...turn,
@@ -103,7 +116,6 @@ export function useAgentStream(
       const trimmed = query.trim();
       if (!trimmed) return;
 
-      // Cancel any previous active stream before starting a new turn
       abortControllerRef.current?.abort();
       const controller = new AbortController();
       abortControllerRef.current = controller;
@@ -127,6 +139,9 @@ export function useAgentStream(
           isStreaming: true,
           error: null,
           workflowId: null,
+          approvalRequest: null,
+          approvalResult: null,
+          isDeciding: false,
         },
       ]);
       setIsStreaming(true);
@@ -169,7 +184,6 @@ export function useAgentStream(
           }
         }
 
-        // Flush any final complete frame left at stream EOF
         buffer += decoder.decode();
         if (buffer.trim()) {
           const { events } = parseSseBuffer(`${buffer}\n\n`);
@@ -200,10 +214,77 @@ export function useAgentStream(
     [applyEventToTurn],
   );
 
+  const submitDecision = useCallback(
+    async (
+      turnId: string,
+      workflowId: string,
+      approved: boolean,
+      modifiedPayload?: { qty?: number; warehouse?: string },
+    ) => {
+      setTurns((prev) =>
+        prev.map((t) => (t.id === turnId ? { ...t, isDeciding: true, error: null } : t)),
+      );
+
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/v1/agent/workflows/${encodeURIComponent(workflowId)}/decision`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              approved,
+              actor_sub: "dev_admin",
+              actor_role: "dev_admin",
+              modified_payload: modifiedPayload ?? null,
+            }),
+          },
+        );
+
+        if (!response.ok) {
+          const detailText = await response.text();
+          throw new Error(`Decision request failed (${response.status}): ${detailText}`);
+        }
+
+        const result = (await response.json()) as ActionResultData;
+
+        setTurns((prev) =>
+          prev.map((turn) => {
+            if (turn.id !== turnId) return turn;
+            const nextSteps = upsertStep(turn.steps, {
+              step_id: "human_approval",
+              label: "Dispatch Shipment API (HITL Gate)",
+              status: result.status === "approved_executed" ? "completed" : "failed",
+              detail:
+                result.status === "approved_executed"
+                  ? `Approved by ${result.actor_sub}`
+                  : `Rejected by ${result.actor_sub}`,
+            });
+            return {
+              ...turn,
+              isDeciding: false,
+              approvalResult: result,
+              steps: nextSteps,
+            };
+          }),
+        );
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Failed to submit HITL decision.";
+        setTurns((prev) =>
+          prev.map((turn) =>
+            turn.id === turnId ? { ...turn, isDeciding: false, error: message } : turn,
+          ),
+        );
+      }
+    },
+    [],
+  );
+
   return {
     turns,
     isStreaming,
     sendMessage,
+    submitDecision,
     stopStream,
     resetTurns,
   };

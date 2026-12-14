@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   Activity,
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -22,18 +23,23 @@ export function ExecutionTimeline({ steps, isStreaming }: ExecutionTimelineProps
 
   const completedCount = steps.filter((s) => s.status === "completed").length;
   const hasFailed = steps.some((s) => s.status === "failed");
+  const isAwaitingApproval = steps.some((s) => s.status === "awaiting_approval");
 
   const summaryText = hasFailed
-    ? `${completedCount}/${steps.length} Done • Failed`
-    : isStreaming
-      ? `${completedCount}/${steps.length} Done • Running`
-      : `${completedCount}/${steps.length} Done • Completed`;
+    ? `${completedCount}/${steps.length} Done • Rejected / Failed`
+    : isAwaitingApproval
+      ? `${completedCount}/${steps.length} Done • Awaiting Approval`
+      : isStreaming
+        ? `${completedCount}/${steps.length} Done • Running`
+        : `${completedCount}/${steps.length} Done • Completed`;
 
   const summaryBadgeClass = hasFailed
     ? "bg-light-error-container/50 border-danger-bright/40 text-danger-bright"
-    : isStreaming
-      ? "bg-light-primary-container/60 border-indigo-glow/40 text-light-primary"
-      : "bg-light-secondary-container/50 border-emerald-bright/40 text-light-secondary";
+    : isAwaitingApproval
+      ? "bg-light-tertiary-container/60 border-amber-bright/40 text-amber-bright"
+      : isStreaming
+        ? "bg-light-primary-container/60 border-indigo-glow/40 text-light-primary"
+        : "bg-light-secondary-container/50 border-emerald-bright/40 text-light-secondary";
 
   function toggleStep(stepId: string) {
     setExpandedStepIds((prev) => {
@@ -99,6 +105,14 @@ export function ExecutionTimeline({ steps, isStreaming }: ExecutionTimelineProps
                 />
               );
               metaColor = "text-light-secondary";
+            } else if (step.status === "awaiting_approval") {
+              icon = (
+                <AlertTriangle
+                  className="w-4 h-4 text-amber-bright animate-pulse-dot shrink-0"
+                  aria-hidden="true"
+                />
+              );
+              metaColor = "text-amber-bright";
             } else if (step.status === "failed") {
               icon = (
                 <AlertCircle

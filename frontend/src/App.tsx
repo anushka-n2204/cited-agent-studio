@@ -78,7 +78,7 @@ export function App() {
     setActiveCitationId((prev) => prev ?? citation.id);
   }, []);
 
-  const { turns, isStreaming, sendMessage, stopStream, resetTurns } =
+  const { turns, isStreaming, sendMessage, submitDecision, stopStream, resetTurns } =
     useAgentStream(handleCitationReceived);
 
   // Gather unique citations across the current session turns (preserving latest metadata)
@@ -153,6 +153,9 @@ export function App() {
               isStreaming={isStreaming}
               activeCitationId={activeCitationId}
               onSendMessage={(query) => void sendMessage(query, activeSession.id)}
+              onSubmitDecision={(turnId, workflowId, approved, modifiedPayload) =>
+                void submitDecision(turnId, workflowId, approved, modifiedPayload)
+              }
               onStopStream={stopStream}
               onResetTurns={handleReset}
               onSelectCitation={handleSelectCitation}

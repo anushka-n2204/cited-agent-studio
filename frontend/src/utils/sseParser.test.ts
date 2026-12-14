@@ -33,3 +33,14 @@ test("parseSseBuffer handles CRLF line endings", () => {
     assert.equal(parsed.events[0].data.content, "chunk");
   }
 });
+
+test("parseSseBuffer parses approval_required HITL events", () => {
+  const frame =
+    'event: approval_required\ndata: {"workflow_id":"wf-1","action_id":"act-1","title":"Trigger Warehouse API","description":"Confirm shipment","method":"POST","endpoint":"/api/v2/warehouse/shipments","payload":{"orderNumber":"ORD-8821","recipientName":"Jane Doe","sku":"ITEM-402","qty":1,"warehouse":"WH-EAST"},"idempotency_key":"wf-wf-1-ship","required_role":"dev_admin"}\n\n';
+  const parsed = parseSseBuffer(frame);
+  assert.equal(parsed.events.length, 1);
+  assert.equal(parsed.events[0]?.event, "approval_required");
+  if (parsed.events[0]?.event === "approval_required") {
+    assert.equal(parsed.events[0].data.payload.orderNumber, "ORD-8821");
+  }
+});
