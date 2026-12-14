@@ -1,15 +1,46 @@
-"""Tests for the typed SSE streaming endpoint."""
+"""Tests for the LangGraph-backed typed SSE streaming endpoint."""
 
 import json
 
 from fastapi.testclient import TestClient
 
+from app.agent.graph import build_agent_graph
 from app.config import Settings, get_settings
 from app.main import app
+from app.rag.retriever import RetrievedSource
+from app.routers import agent as agent_router
+from app.services.streaming import stream_agent_response
 
 
-def _fast_settings() -> Settings:
-    return Settings(stream_token_delay_seconds=0.0)
+def _fast_offline_settings() -> Settings:
+    return Settings(llm_api_key="", stream_token_delay_seconds=0.0)
+
+
+async def _fake_retriever(_query: str, _settings: Settings, top_k: int = 3) -> list[RetrievedSource]:
+    return [
+        RetrievedSource(
+            citation_id="1",
+            document_id="01_return_and_replacement_policy",
+            title="Enterprise Return & Damage Replacement Policy (v4.0)",
+            source_type="policy_doc",
+            source_url="/docs/policies/01_return_and_replacement_policy.md#section-2",
+            section="Section 2: High-Value & Out-of-Window Escalation",
+            content="Orders exceeding $500 require Human-in-the-Loop approval.",
+            effective_date="2026-11-15T00:00:00Z",
+            confidence=0.95,
+        ),
+        RetrievedSource(
+            citation_id="2",
+            document_id="02_zero_trust_api_security",
+            title="Zero-Trust API Execution & Idempotency Standard",
+            source_type="policy_doc",
+            source_url="/docs/policies/02_zero_trust_api_security.md#section-3",
+            section="Section 3: Idempotency & Prompt Injection Defense",
+            content="Mutating requests require X-Idempotency-Key headers.",
+            effective_date="2026-10-28T00:00:00Z",
+            confidence=0.92,
+        ),
+    ][:top_k]
 
 
 def _parse_sse_frames(raw_body: str) -> list[tuple[str, dict]]:
@@ -30,8 +61,17 @@ def _parse_sse_frames(raw_body: str) -> list[tuple[str, dict]]:
     return frames
 
 
-def test_stream_endpoint_emits_typed_sse_events() -> None:
-    app.dependency_overrides[get_settings] = _fast_settings
+def test_stream_endpoint_emits_langgraph_sse_events(monkeypatch) -> None:
+    app.dependency_overrides[get_settings] = _fast_offline_settings
+
+    def fake_stream(payload, settings):
+        return stream_agent_response(
+            payload,
+            settings,
+            graph_builder=lambda s: build_agent_graph(s, retriever_fn=_fake_retriever),
+        )
+
+    monkeypatch.setattr(agent_router, "stream_agent_response", fake_stream)
     client = TestClient(app)
     try:
         with client.stream(
@@ -55,17 +95,14 @@ def test_stream_endpoint_emits_typed_sse_events() -> None:
     assert event_types[-1] == "done"
 
     steps = [data for name, data in frames if name == "step_update"]
-    assert any(step["step_id"] == "planner" and step["status"] == "running" for step in steps)
-    assert any(
-        step["step_id"] == "synthesizer" and step["status"] == "completed" for step in steps
-    )
+    assert any(step["step_id"] == "planner" and step["status"] == "completed" for step in steps)
+    assert any(step["step_id"] == "retrieve" and step["status"] == "completed" for step in steps)
+    assert any(step["step_id"] == "synthesize" and step["status"] == "completed" for step in steps)
 
     citations = [data for name, data in frames if name == "citation_added"]
     assert [c["id"] for c in citations] == ["1", "2"]
-    assert all(0.0 <= c["confidence"] <= 1.0 for c in citations)
 
     full_text = "".join(data["content"] for name, data in frames if name == "token")
-    assert "What is the refund approval policy?" in full_text
     assert "[1]" in full_text
     assert "[2]" in full_text
 

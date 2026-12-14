@@ -10,6 +10,9 @@ dependencies = [
     "psycopg[binary,pool]>=3.2.0",
     "redis>=5.2.0",
     "httpx>=0.27.0",
+    "langgraph>=0.2.60",
+    "langchain-core>=0.3.25",
+    "langchain-openai>=0.2.10",
 ]
 
 [dependency-groups]
