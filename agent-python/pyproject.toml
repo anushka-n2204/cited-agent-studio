@@ -1,0 +1,27 @@
+[project]
+name = "cited-agent-python"
+version = "0.1.0"
+description = "AI Agent Orchestration Service (FastAPI + LangGraph) for Cited Agent Studio"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic-settings>=2.6.0",
+    "psycopg[binary,pool]>=3.2.0",
+    "redis>=5.2.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "httpx>=0.27.0",
+    "ruff>=0.8.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
