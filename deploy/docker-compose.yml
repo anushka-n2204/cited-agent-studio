@@ -1,0 +1,62 @@
+name: cited-agent-studio
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: cited-agent-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cited_agent}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cited_agent_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-cited_agent_studio}
+    ports:
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-cited_agent} -d ${POSTGRES_DB:-cited_agent_studio}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - cited-agent-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: cited-agent-redis
+    restart: unless-stopped
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--maxmemory",
+        "256mb",
+        "--maxmemory-policy",
+        "allkeys-lru",
+      ]
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - cited-agent-net
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  cited-agent-net:
+    driver: bridge
