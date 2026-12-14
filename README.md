@@ -188,4 +188,4 @@ helm template cited-agent ./deploy/helm/cited-agent-studio -f ./deploy/helm/cite
 
 ## Documentation
 
-- [BLUEPRINT.md](./BLUEPRINT.md) — Detailed architecture specification, security pillars, observability design, and the sequential build plan used to construct this platform.
+- [BLUEPRINT.md](./BLUEPRINT.md) — Complete technical reference covering end-to-end request flows, file-by-file codebase map, API/SSE contracts, database schemas, and extension guides.

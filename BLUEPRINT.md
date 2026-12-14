@@ -1,175 +1,195 @@
-# Project Blueprint: Enterprise Verifiable AI Agent & Workflow Automation Platform
+# Cited Agent Studio — Technical Architecture & Reference Guide
 
-## 1. Executive Summary & Problem Statement
-
-### The Problem
-Modern organizations possess vast amounts of internal documentation and dozens of disconnected software systems (CRMs, ERPs, ticketing tools, databases). Traditional AI chatbots fail in enterprise environments due to four critical limitations:
-1. **Passive Execution:** They generate text advice rather than executing multi-step business workflows across APIs.
-2. **Hallucination & Lack of Trust:** Responses lack verifiable links to underlying data sources, preventing adoption in regulated or high-stakes workflows.
-3. **Poor Latency UX:** Multi-step reasoning loops take several seconds, leaving users staring at frozen interfaces without visibility into agent progress.
-4. **Security & Governance Gaps:** Granting LLMs direct access to write-capable APIs risks privilege escalation, prompt injection, and unapproved state mutations.
-
-### The Solution
-Build a **full-stack, cloud-native, and on-premises-ready AI Agent Platform** featuring:
-* **Responsive React Frontend:** Real-time streaming UI (Web & Mobile-responsive) displaying live agent execution steps, interactive inline citations, and Human-in-the-Loop (HITL) approval controls.
-* **Python AI Orchestration Engine:** State-machine-driven agent capable of multi-step planning, tool selection, retrieval-augmented generation (RAG), and deterministic interruption for human approval.
-* **Enterprise Service & Data Layer:** Polyglot microservices (**Java Spring Boot** for core transactional/ERP domains, **Node.js** API Gateway/BFF) backed by relational (**PostgreSQL**), vector (**pgvector**), and caching (**Redis**) stores.
-* **Zero-Trust Security & Baked-In Observability:** OAuth 2.0 / OIDC On-Behalf-Of (OBO) authorization, OpenTelemetry distributed tracing, and containerized **Docker / Kubernetes** deployment.
+> **A living reference explaining what Cited Agent Studio does, how every layer works together, and how to operate or extend the platform in the future.**
 
 ---
 
-## 2. End-to-End System Architecture
+## 1. What This Project Is & Why It Exists
+
+Enterprise AI chatbots usually fail in real workflows because they:
+1. **Hallucinate** without linking back to verifiable documents or live system records.
+2. **Freeze the UI** during multi-step tool calls instead of streaming live progress.
+3. **Cannot safely mutate state**—giving an LLM direct write access to ERP/warehouse APIs risks unauthorized actions, duplicate requests on retries, and prompt injection.
+
+**Cited Agent Studio** solves all three in a polyglot, production-patterned architecture:
+- **Every factual claim is grounded** in hybrid `pgvector` + full-text policy retrieval or live API records, rendered as clickable `[1]`, `[2]` pills inside a Citation Inspector Drawer.
+- **Every reasoning step streams in real time** over typed Server-Sent Events (`step_update`, `citation_added`, `token`, `approval_required`, `done`).
+- **Every write mutation pauses at a Human-in-the-Loop (HITL) gate** persisted in PostgreSQL (`AsyncPostgresSaver`), requiring explicit operator approval and an `X-Idempotency-Key` before executing against the Java Spring Boot core microservice.
+- **Every request is traced end-to-end** with a W3C `traceparent` ID originating in the browser and flowing through Node.js, Python, and Java into Jaeger and Prometheus/Grafana.
+
+---
+
+## 2. How a Request Flows End-to-End
+
+Here is what happens under the hood when a user submits:
+> *"Customer reported broken item on order #ORD-8821. Check policy, verify inventory, and process replacement."*
 
 ```text
-+-----------------------------------------------------------------------------------+
-|                        CLIENT LAYER (Web & Mobile Responsive)                     |
-|   React 19 + TypeScript + Tailwind CSS (SSE Stream Parser, Citation Drawer, HITL)  |
-+-----------------------------------------+-----------------------------------------+
-                                          | HTTPS / SSE / OAuth2 Bearer Token
-                                          v
-+-----------------------------------------------------------------------------------+
-|                      API GATEWAY & EDGE LAYER (Node.js / Envoy)                   |
-|        Rate Limiting • Token Validation • Request Routing • Audit Logging         |
-+--------------------+--------------------------------------------+-----------------+
-                     |                                            |
-                     v                                            v
-+-----------------------------------------+  +--------------------------------------+
-|   AI ORCHESTRATION SERVICE (Python)     |  |  CORE DOMAIN MICROSERVICES (Java)    |
-|   • FastAPI (Async SSE Streaming)       |  |  • Spring Boot 3 (Transactional APIs)|
-|   • LangGraph (State Machine & HITL)    |  |  • Strict RBAC & Idempotency Keys    |
-|   • Citation Grounding & Verification   |  |  • Legacy / On-Prem ERP Connectors   |
-+--------------------+--------------------+  +-------------------+------------------+
-                     |                                           |
-                     +---------------------+---------------------+
-                                           |
-                                           v
-+-----------------------------------------------------------------------------------+
-|                           PERSISTENCE & MESSAGING LAYER                           |
-|  • PostgreSQL + pgvector (Relational State, Checkpoints, Embeddings, Audit Logs)  |
-|  • Redis (Session Cache, Rate Limiting, Distributed Locks)                        |
-|  • Kafka / RabbitMQ (Async Event Processing & Audit Trail Ingestion)              |
-+-----------------------------------------------------------------------------------+
-                                           |
-                                           v
-+-----------------------------------------------------------------------------------+
-|                    OBSERVABILITY & INFRASTRUCTURE (K8s / Docker)                  |
-|  • OpenTelemetry Collector -> Prometheus (Metrics), Grafana, Jaeger (Traces)      |
-|  • LLM Observability (Langfuse) • Helm Charts (Cloud EKS/GKE & On-Prem K3s/OCP)   |
-+-----------------------------------------------------------------------------------+
+1. React UI (frontend :5173)
+   ├─ Generates W3C traceparent (`00-<traceId>-<spanId>-01`)
+   ├─ Obtains Bearer JWT via `POST /api/v1/auth/dev-token` (or OIDC provider)
+   └─ Opens `fetch()` ReadableStream to `POST /api/v1/agent/stream`
+
+2. Node.js API Gateway (gateway-node :4000)
+   ├─ Validates CORS & Redis rate limit (keyed by verified `sub`)
+   ├─ Verifies Bearer JWT (`dev_jwt` HS256 or `oidc_jwks` RS256)
+   ├─ Extracts `sub` & `role`, injects `X-Actor-Sub` / `X-Actor-Role` + `traceparent`
+   └─ Streams SSE response from `agent-python` without buffering
+
+3. Python AI Orchestrator (agent-python :8000) — LangGraph State Machine
+   ├─ [planner]       Extracts order number (`ORD-8821`) & detects write intent
+   ├─ [retrieve]      Runs READ tools automatically:
+   │                  • Hybrid `pgvector` + `ts_rank_cd` search on `rag.document_chunks`
+   │                  • `GET /api/v1/orders/ORD-8821` on `core-java`
+   │                  • `GET /api/v1/inventory?sku=ITEM-402` on `core-java`
+   │                  Emits `citation_added` events for policies [1][2] & APIs [3][4]
+   ├─ [synthesize]    Wraps retrieved data in `<untrusted_context>` XML tags
+   │                  Streams grounded tokens `[1]..[4]` via OpenRouter (or offline fallback)
+   ├─ [policy_guard]  Builds `POST /api/v2/warehouse/shipments` payload & idempotency key
+   └─ [human_approval] Calls LangGraph `interrupt()` -> saves state to PostgreSQL `checkpoints`
+                      Emits `approval_required` SSE event and pauses cleanly
+
+4. Human Review in React UI
+   ├─ User inspects citations `[1]..[4]` in the Citation Inspector Drawer
+   ├─ User optionally adjusts `qty` or `warehouse` (`WH-EAST` / `WH-CENTRAL`)
+   └─ User clicks [Approve & Ship] -> `POST /api/v1/agent/workflows/{id}/decision`
+
+5. Resumption & Transactional Execution
+   ├─ `agent-python` loads the PostgreSQL checkpoint via `Command(resume=...)`
+   ├─ [execute_action] Calls `core-java` `POST /api/v2/warehouse/shipments`
+   │                   with `X-Idempotency-Key: wf-{workflow_id}-ship` & `X-Actor-Role`
+   ├─ `core-java` atomically decrements `WH-EAST` stock, creates `core.shipments` row,
+   │              and caches response hash in `core.idempotency_keys` (`@Transactional`)
+   └─ `agent-python` records `HITL_ACTION_EXECUTED` + OpenTelemetry `trace_id` in `audit.audit_logs`
 ```
 
 ---
 
-## 3. Full-Stack Technical Breakdown
+## 3. Codebase Map (Where Everything Lives)
 
-### 3.1 Frontend Layer (React + TypeScript)
-Designed for desktop browsers and mobile viewports (PWA-ready) to support field and desk workers alike.
-* **Typed SSE Stream Consumer:** Uses `fetch` with `ReadableStream` (supporting custom `Authorization` headers, unlike native `EventSource`) to parse structured JSON events in real time:
-  * `step_update`: Renders an expandable timeline of agent actions (e.g., *"Querying Policy DB..."*, *"Validating Inventory..."*).
-  * `citation_added`: Registers source metadata (`id`, `title`, `source_type`, `snippet`, `url`) into local state.
-  * `token`: Appends markdown text smoothly while converting inline markers like `[1]` into interactive citation pills.
-  * `approval_required`: Renders an inline action card showing exact API parameters and `[Approve]` / `[Reject]` controls.
-* **Citation Inspector Drawer:** Clicking any `[1]` badge opens a side drawer (or bottom sheet on mobile) displaying the exact source excerpt, document timestamp, and confidence score.
-
-### 3.2 API Gateway & Edge Layer (Node.js)
-* **Backend-for-Frontend (BFF):** Built with **Node.js (Fastify/Express)** to handle session management, CORS, request sanitization, and response compression.
-* **Resilience Patterns:** Implements token-bucket rate limiting (via Redis), circuit breakers for downstream LLM providers, and automatic retry with exponential backoff.
-
-### 3.3 AI Agent Orchestrator (Python)
-* **Framework:** **FastAPI** + **LangGraph** (or **PydanticAI**).
-* **State Machine Design:**
-  1. `Planner Node`: Analyzes user intent and conversation state to determine required tools.
-  2. `Retrieval & Read Node`: Executes read-only tools (Vector Search, SQL read views, Java GET endpoints) in parallel.
-  3. `Citation Synthesizer Node`: Generates the response while enforcing strict grounding—every factual claim must reference a retrieved `source_id`.
-  4. `Policy & Guardrail Node`: Inspects proposed write actions against risk rules.
-  5. `Human Interrupt Node`: Persists graph state to PostgreSQL (`AsyncPostgresSaver`) and suspends execution until the user submits an approval decision via API.
-  6. `Action Executor Node`: Calls mutating downstream APIs upon approval and streams final confirmation.
-
-### 3.4 Enterprise Domain Services (Java Spring Boot)
-* **Why Java Here:** Enterprise core systems (billing, inventory, HR, CRM) require strong typing, mature transaction management (`@Transactional`), and native integration with legacy on-premises databases or SOAP/REST middleware.
-* **Tool Contract Exposure:** Exposes clean OpenAPI 3.1 specifications that the Python orchestrator dynamically ingests as callable agent tools.
-* **Idempotency Enforcement:** Every mutating endpoint requires an `X-Idempotency-Key` header (generated per agent workflow step) to prevent duplicate execution on network retries.
-
-### 3.5 Database & Storage Layer
-* **PostgreSQL 16 + `pgvector`:**
-  * Stores structured application data, user profiles, and immutable audit logs.
-  * Stores LangGraph workflow checkpoints so paused workflows survive server restarts.
-  * Stores chunked document embeddings (`HNSW` index) alongside metadata filters for hybrid semantic + keyword search.
-* **Redis:** Handles low-latency session caching, distributed locks during workflow resumption, and rate-limiting counters.
-
----
-
-## 4. Security & Governance Architecture
-
-| Security Pillar | Implementation Strategy |
+### `frontend/` — React 19 + TypeScript + Tailwind CSS (Vite)
+| File | Purpose |
 | :--- | :--- |
-| **Identity & Access (OBO)** | Users authenticate via OIDC (Keycloak / Auth0 / Entra ID). The user's scoped JWT is forwarded from React -> Node.js -> Python -> Java, ensuring the agent **never** exceeds the user's RBAC permissions. |
-| **Prompt Injection Defense** | External data retrieved from documents or APIs is wrapped in strict XML delimiters (`<untrusted_context>...</untrusted_context>`) with system instructions separating data from executable commands. |
-| **Human-in-the-Loop (HITL)** | Tools are tagged as `READ` (auto-approved) or `WRITE` (requires human sign-off). High-impact actions require explicit cryptographic approval tokens tied to the paused workflow ID. |
-| **Secrets Management** | Zero secrets in code or `.env` files in production. Uses **HashiCorp Vault** or Kubernetes External Secrets Operator for dynamic database credentials and LLM API keys. |
-| **Immutable Audit Trail** | Every prompt, retrieved chunk ID, tool payload, user approval decision, and API response is logged to an append-only audit table with trace IDs. |
+| `src/App.tsx` | 3-pane responsive workspace shell, navigation state, and Citation Inspector state |
+| `src/hooks/useAgentStream.ts` | Custom `fetch` + `ReadableStream` SSE client, JWT session helper, `submitDecision()` |
+| `src/utils/sseParser.ts` | Incremental chunk-safe SSE parser (`step_update`, `citation_added`, `token`, `approval_required`, `done`) |
+| `src/utils/trace.ts` | Browser W3C `traceparent` generator |
+| `src/components/workspace/AgentStudioWorkspace.tsx` | Conversation feed, suggested prompts, trace badge, and composer |
+| `src/components/workspace/ExecutionTimeline.tsx` | Collapsible Execution Pipeline accordion showing live step states |
+| `src/components/workspace/CitedMarkdown.tsx` | Safe markdown renderer converting `[1]`, `[2]` into interactive citation pills |
+| `src/components/workspace/HitlApprovalCard.tsx` | Interactive approval card with JSON viewer, parameter editor, and Approve/Reject controls |
+| `src/components/layout/TopBar.tsx`, `Sidebar.tsx`, `InspectorDrawer.tsx` | Responsive navigation, mobile drawers (`dvh`-safe), and Citation Inspector |
+| `Dockerfile`, `nginx.conf` | Multi-stage build serving static assets + unbuffered Nginx `/api/` proxy |
+
+### `gateway-node/` — Fastify 5 + TypeScript API Gateway / BFF
+| File | Purpose |
+| :--- | :--- |
+| `src/config.ts` | Loads `AUTH_MODE`, OIDC JWKS / dev secret, Redis URL, CORS, rate limits, OTel config |
+| `src/auth/jwtVerifier.ts` | Verifies HS256 dev tokens (`dev_jwt`) or remote OIDC JWKS (`oidc_jwks`); extracts `sub` & `role` |
+| `src/routes/auth.ts` | `POST /api/v1/auth/dev-token` (only active when `AUTH_MODE=dev_jwt`) |
+| `src/routes/proxy.ts` | Streams SSE from `agent-python`, proxies HITL decisions & `core-java` reads with OBO + `traceparent` headers |
+| `src/routes/health.ts` | `/health/live` and `/health/ready` probing Redis, `agent-python`, and `core-java` |
+| `src/telemetry.ts` | OpenTelemetry Fastify span hooks (`onRequest`/`onResponse`) + `prom-client` `/metrics` |
+| `src/app.ts`, `src/server.ts` | Fastify setup with `@fastify/cors`, `@fastify/rate-limit` (Redis), and graceful shutdown |
+
+### `agent-python/` — FastAPI + LangGraph AI Orchestrator
+| File | Purpose |
+| :--- | :--- |
+| `app/main.py`, `app/config.py` | FastAPI factory, CORS, `pydantic-settings` config (OpenRouter, Postgres, Redis, OTel) |
+| `app/dependencies.py`, `app/routers/health.py` | `/health/live` and `/health/ready` (verifies `pgvector` extension + Redis `PING`) |
+| `app/schemas/stream.py` | Pydantic models for `ChatStreamRequest`, SSE frames, `ApprovalRequiredData`, `WorkflowDecisionRequest`, `ActionResultData` |
+| `app/rag/chunker.py` | Heading-aware markdown splitter preserving `policy_id`, `effective_date`, and section anchors |
+| `app/rag/embeddings.py` | OpenRouter/OpenAI-compatible `/embeddings` client with deterministic 1536-dim local fallback |
+| `app/rag/ingest.py`, `scripts/ingest_policies.py` | Idempotent ingestion CLI (`uv run python -m scripts.ingest_policies`) |
+| `app/rag/retriever.py` | Hybrid retrieval (`0.75 * cosine_similarity + 0.25 * ts_rank_cd`) against `rag.document_chunks` |
+| `app/tools/core_java.py` | Async `httpx` wrappers for `core-java` (`fetch_order`, `fetch_inventory`, `dispatch_shipment`) + `audit.audit_logs` writer |
+| `app/agent/state.py`, `app/agent/graph.py` | LangGraph state machine (`planner -> retrieve -> synthesize -> policy_guard -> human_approval -> execute_action \| record_rejection`) |
+| `app/services/streaming.py`, `app/routers/agent.py` | `AsyncPostgresSaver` checkpoint lifecycle, SSE event streaming, and `POST /api/v1/agent/workflows/{id}/decision` |
+| `app/telemetry.py` | OTel FastAPI + HTTPX instrumentation, `current_trace_id()`, and Prometheus `/metrics` |
+| `data/policies/*.md` | Sample enterprise policies (`POL-402` Return Policy, `SEC-204` Zero-Trust API, `OPS-310` Warehouse SLA) |
+
+### `core-java/` — Java 21 + Spring Boot 3.4 Enterprise Microservice
+| File | Purpose |
+| :--- | :--- |
+| `CoreJavaApplication.java` | Spring Boot entrypoint & OpenAPI configuration (`/v3/api-docs`, `/swagger-ui.html`) |
+| `domain/` & `repository/` | JPA entities mapped to `core` schema: `CustomerOrder`, `WarehouseInventory`, `ShipmentRecord`, `IdempotencyRecord` |
+| `seed/DomainDataSeeder.java` | Seeds `ORD-8821` (`$649.00`, `ITEM-402`), `ORD-8822`, and `WH-EAST`/`WH-CENTRAL` stock |
+| `controller/OrderController.java` | `GET /api/v1/orders` and `GET /api/v1/orders/{orderNumber}` (with 30-day & `>$500` flags) |
+| `controller/InventoryController.java` | `GET /api/v1/inventory?sku=...` and `GET /api/v1/inventory/{sku}` |
+| `controller/WarehouseShipmentController.java` & `service/ShipmentService.java` | `@Transactional` `POST /api/v2/warehouse/shipments` enforcing `X-Idempotency-Key` (SHA-256 replay/conflict), `X-Actor-Role` RBAC, and atomic stock updates |
+| `controller/HealthController.java` & `exception/GlobalExceptionHandler.java` | `/health/live`, `/health/ready`, and structured `400`/`403`/`404`/`409` JSON error responses |
+
+### `deploy/` — Local Stack, Observability & Kubernetes Helm
+| Path | Purpose |
+| :--- | :--- |
+| `docker-compose.yml`, `.env.example` | PostgreSQL 16 + `pgvector` (`5433`), Redis 7 (`6379`), Jaeger (`16686`), OTel Collector (`4317`/`4318`), Prometheus (`9090`), Grafana (`3001`) |
+| `postgres/init/01_init.sql` | Enables `vector` + `pgcrypto`; creates `rag`, `agent`, `core`, `audit` schemas and `rag.document_chunks` (HNSW + GIN) + `audit.audit_logs` |
+| `otel/otel-collector-config.yaml`, `prometheus/prometheus.yml`, `grafana/` | OTLP trace pipeline, scrape jobs, provisioned datasources, and Golden Signals dashboard |
+| `helm/cited-agent-studio/` | Umbrella Helm chart (`values.yaml`, `values-cloud.yaml`, `values-onprem.yaml`, HPA, Ingress, Probes, ConfigMap, Secrets) |
 
 ---
 
-## 5. Baked-In Observability & Reliability
+## 4. API & SSE Event Reference
 
-Observability is treated as a first-class feature rather than an afterthought:
+### Gateway / Public API (`:4000`, proxied at `/api` in Vite & Nginx)
+| Method & Path | Auth | Description |
+| :--- | :--- | :--- |
+| `POST /api/v1/auth/dev-token` | Public (`dev_jwt` only) | Issues a signed HS256 dev JWT for `{ sub, role }` |
+| `POST /api/v1/agent/stream` | Bearer JWT | Streams SSE events from `agent-python` |
+| `POST /api/v1/agent/workflows/{workflowId}/decision` | Bearer JWT | Resumes a paused HITL checkpoint (`{ approved, modified_payload }`) |
+| `GET /api/v1/orders/{orderNumber}` | Bearer JWT | Proxies order lookup to `core-java` |
+| `GET /api/v1/inventory?sku=...` | Bearer JWT | Proxies warehouse stock lookup to `core-java` |
+| `GET /health/live`, `GET /health/ready`, `GET /metrics` | Public | Liveness, readiness, and Prometheus metrics |
 
-1. **End-to-End Distributed Tracing (OpenTelemetry):**
-   * A single `traceparent` ID originates in the React client, passes through Node.js and Python, and terminates in Java database queries.
-   * Visualized in **Jaeger** or **Grafana Tempo** to pinpoint bottlenecks across network hops.
-2. **LLM & Agent Telemetry (Langfuse / OpenLLMetry):**
-   * Tracks token consumption, cost per workflow, latency per agent node, retrieval relevance scores, and citation grounding accuracy.
-3. **Golden Signals & Health Probes (Prometheus + Grafana):**
-   * Exposes `/health/live` and `/health/ready` endpoints across all containers.
-   * Alerts on error rates, p95 stream first-token latency, and paused workflow queue depth.
-
----
-
-## 6. Deployment: Cloud, Mobile & On-Premises Portability
-
-To ensure seamless deployment across AWS/GCP/Azure as well as air-gapped on-premises data centers:
-
-* **Containerization (Docker):** Multi-stage distroless/slim Dockerfiles for React (Nginx static bundle), Node.js, Python, and Java (GraalVM native or Eclipse Temurin JRE).
-* **Kubernetes Orchestration (Helm):**
-  * Packaged as a single umbrella **Helm Chart** with environment-specific `values-cloud.yaml` and `values-onprem.yaml`.
-  * **Horizontal Pod Autoscaling (HPA):** Scales Python worker pods based on active SSE connections and CPU/memory metrics.
-* **Model Agnosticism (Cloud vs. On-Prem):**
-  * The Python orchestrator communicates with LLMs via an OpenAI-compatible abstraction layer—allowing seamless switching between cloud frontier models and self-hosted on-premises models (**vLLM** / **Ollama**) without changing application code.
-* **Mobile Readiness:**
-  * Responsive React layout packaged as a **Progressive Web App (PWA)** with offline draft queuing and push notifications when a background workflow requires human approval.
+### Typed SSE Event Frames (`POST /api/v1/agent/stream`)
+- `event: step_update` -> `{"step_id":"planner|retrieve|synthesize|policy_guard|human_approval","label":"...","status":"running|completed|failed|awaiting_approval","detail":"..."}`
+- `event: citation_added` -> `{"id":"1","title":"...","source_type":"policy_doc|api_record|database_view","snippet":"...","url":"...","confidence":0.95,"document_timestamp":"..."}`
+- `event: token` -> `{"content":"..."}`
+- `event: approval_required` -> `{"workflow_id":"...","action_id":"...","title":"...","description":"...","method":"POST","endpoint":"/api/v2/warehouse/shipments","payload":{...},"idempotency_key":"wf-...-ship","required_role":"dev_admin"}`
+- `event: done` -> `{"workflow_id":"...","session_id":"...","total_citations":4,"awaiting_approval":true,"finished_at":"..."}`
 
 ---
 
-## 7. Sequential Build Plan
+## 5. Database Tables (`cited_agent_studio` on PostgreSQL 16 + `pgvector`)
 
-### Step 0: GitHub Repository & Monorepo Initialization
-* **0.1:** Initialize Git, create a comprehensive multi-language `.gitignore` (Python, Node, Java, Docker, `.env`), add `README.md` and this blueprint, and push the initial commit to GitHub.
-* **0.2:** Create clean empty directory placeholders (`/frontend`, `/gateway-node`, `/agent-python`, `/core-java`, `/deploy`) and commit the folder structure.
+| Schema.Table | Owner / Writer | Purpose |
+| :--- | :--- | :--- |
+| `rag.document_chunks` | `agent-python` (`ingest.py`) | Chunked enterprise policy text, JSONB metadata, `vector(1536)` HNSW index, and `tsvector` GIN index |
+| `public.checkpoints` (+ LangGraph tables) | `agent-python` (`AsyncPostgresSaver`) | Persists paused LangGraph state across restarts until HITL approval/rejection |
+| `audit.audit_logs` | `agent-python` (`core_java.py`) | Append-only audit trail with OTel `trace_id`, `workflow_id`, `actor_sub`, `approval_status`, and JSONB payload |
+| `core.orders` | `core-java` (`DomainDataSeeder`) | Customer orders (`ORD-8821`, `ORD-8822`) |
+| `core.warehouse_inventory` | `core-java` (`DomainDataSeeder`) | Regional warehouse stock counts (`WH-EAST`, `WH-CENTRAL`) |
+| `core.shipments` | `core-java` (`ShipmentService`) | Dispatched replacement shipments linked to `idempotency_key` |
+| `core.idempotency_keys` | `core-java` (`ShipmentService`) | Stores SHA-256 request hash and cached JSON response for safe retries (`X-Idempotent-Replay: true`) and `409 Conflict` detection |
 
-### Step 1: Local Infrastructure & Databases (`docker-compose`)
-* **1.1:** Create `deploy/docker-compose.yml` for **PostgreSQL 16 + `pgvector`** and **Redis**, with initialization SQL scripts for schemas and vector extensions. Verify database connectivity.
+---
 
-### Step 2: Python AI Streaming Backend (Vertical Slice)
-* **2.1:** Initialize the FastAPI project in `/agent-python` with clean dependency management and health check endpoints.
-* **2.2:** Implement the typed Server-Sent Events (SSE) streaming endpoint emitting `step_update`, `citation_added`, and `token` events.
+## 6. How to Extend & Customize Later
 
-### Step 3: React Streaming Frontend & Citation UI
-* **3.1:** Scaffold the React + TypeScript + Tailwind CSS app in `/frontend` (mobile-responsive layout).
-* **3.2:** Build the custom `fetch` + `ReadableStream` SSE client hook to render live step indicators, streaming markdown text, and clickable `[1]` citation pills opening a Citation Inspector Drawer.
+1. **Add More Enterprise Policy Documents:**
+   Drop `.md` files into `agent-python/data/policies/` and run:
+   ```bash
+   cd agent-python && uv run python -m scripts.ingest_policies
+   ```
+   *(If you switch embedding providers/models later, re-run ingestion so all rows in `rag.document_chunks` share the same vector space.)*
 
-### Step 4: Real LangGraph Agent & Cited RAG Pipeline
-* **4.1:** Build the document ingestion script to chunk sample enterprise policies and store embeddings in `pgvector`.
-* **4.2:** Replace mock responses in `/agent-python` with a real **LangGraph** state machine that searches `pgvector` and enforces inline citations (`[1]`, `[2]`).
+2. **Switch LLM Provider or Run Offline/On-Premises:**
+   Edit `agent-python/.env` (or Helm `values-cloud.yaml` / `values-onprem.yaml`):
+   - **OpenRouter:** `LLM_BASE_URL=https://openrouter.ai/api/v1`, set `LLM_API_KEY`, pick any `LLM_MODEL` (e.g., `openai/gpt-4o-mini`, `anthropic/claude-3.5-sonnet`).
+   - **Local Ollama / vLLM:** `LLM_BASE_URL=http://localhost:11434/v1`, `LLM_API_KEY=ollama`, `LLM_MODEL=llama3.2`, `EMBEDDING_PROVIDER=local`.
 
-### Step 5: Java Spring Boot Core Domain Microservice
-* **5.1:** Scaffold a **Java Spring Boot 3** service in `/core-java` representing an enterprise system (e.g., Order/Ticket Management) backed by PostgreSQL.
-* **5.2:** Implement `READ` endpoints and protected `WRITE` endpoints enforcing `X-Idempotency-Key` headers.
+3. **Connect Production OIDC (Keycloak / Auth0 / Microsoft Entra ID):**
+   In `gateway-node/.env` (or Helm values), set:
+   ```env
+   AUTH_MODE=oidc_jwks
+   OIDC_JWKS_URI=https://<your-idp>/protocol/openid-connect/certs
+   OIDC_ISSUER=https://<your-idp>
+   OIDC_AUDIENCE=cited-agent-studio
+   ```
+   The gateway will disable `/api/v1/auth/dev-token` and verify all Bearer tokens against your IdP's JWKS keys.
 
-### Step 6: Human-in-the-Loop (HITL) Workflow & Node.js Gateway
-* **6.1:** Connect `/agent-python` to `/core-java` tools, adding LangGraph PostgreSQL checkpointing (`AsyncPostgresSaver`) and pausing before any `WRITE` API call to request user approval in React.
-* **6.2:** Add the **Node.js** API Gateway (`/gateway-node`) with Redis rate limiting, CORS, and JWT auth forwarding (Keycloak / OIDC).
-
-### Step 7: Observability, Dockerfiles & Kubernetes (Helm)
-* **7.1:** Add OpenTelemetry tracing across React, Node.js, Python, and Java + Prometheus/Grafana dashboards in `docker-compose`.
-* **7.2:** Write production multi-stage Dockerfiles for all services and create the Kubernetes **Helm** chart (`values-cloud.yaml` and `values-onprem.yaml`).
+4. **Add a New Agent Tool (e.g., Ticketing / Refunds):**
+   1. Add the endpoint in `core-java` (enforce `X-Idempotency-Key` if it mutates state).
+   2. Add an async client wrapper in `agent-python/app/tools/`.
+   3. Wire it into `retrieve_node` (if `READ`) or `policy_guard_node` + `execute_action_node` (if HITL-gated `WRITE`) in `agent-python/app/agent/graph.py`.
+   4. Proxy any direct read paths through `gateway-node/src/routes/proxy.ts`.
