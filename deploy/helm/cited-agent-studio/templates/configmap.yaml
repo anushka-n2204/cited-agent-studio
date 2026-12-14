@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  labels:
+    {{- include "cited-agent-studio.labels" . | nindent 4 }}
+data:
+  APP_ENV: {{ .Values.global.environment | quote }}
+  AGENT_PYTHON_URL: {{ printf "http://%s:%d" .Values.agentPython.name (.Values.agentPython.service.port | int) | quote }}
+  CORE_JAVA_URL: {{ printf "http://%s:%d" .Values.coreJava.name (.Values.coreJava.service.port | int) | quote }}
+  CORE_JAVA_BASE_URL: {{ printf "http://%s:%d" .Values.coreJava.name (.Values.coreJava.service.port | int) | quote }}
+  AUTH_MODE: {{ .Values.gateway.authMode | quote }}
+  OIDC_JWKS_URI: {{ .Values.gateway.oidcJwksUri | quote }}
+  OIDC_ISSUER: {{ .Values.gateway.oidcIssuer | quote }}
+  OIDC_AUDIENCE: {{ .Values.gateway.oidcAudience | quote }}
+  CORS_ORIGINS: {{ .Values.gateway.corsOrigins | quote }}
+  RATE_LIMIT_MAX: {{ .Values.gateway.rateLimitMax | quote }}
+  RATE_LIMIT_WINDOW: {{ .Values.gateway.rateLimitWindow | quote }}
+  LLM_BASE_URL: {{ .Values.agentPython.llmBaseUrl | quote }}
+  LLM_MODEL: {{ .Values.agentPython.llmModel | quote }}
+  EMBEDDING_PROVIDER: {{ .Values.agentPython.embeddingProvider | quote }}
+  EMBEDDING_BASE_URL: {{ .Values.agentPython.embeddingBaseUrl | quote }}
+  EMBEDDING_MODEL: {{ .Values.agentPython.embeddingModel | quote }}
+  OTEL_ENABLED: {{ .Values.observability.otelEnabled | quote }}
+  OTEL_TRACES_ENDPOINT: {{ .Values.observability.otelTracesEndpoint | quote }}
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: {{ .Values.observability.otelTracesEndpoint | quote }}

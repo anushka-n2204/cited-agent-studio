@@ -1,0 +1,10 @@
+Cited Agent Studio ({{ .Values.global.environment }}) has been deployed!
+
+1. Access the UI via Ingress:
+   https://{{ .Values.ingress.host }}
+
+2. Verify pod readiness:
+   kubectl get pods -l app.kubernetes.io/part-of=cited-agent-studio
+
+3. Verify HPA scaling on agent-python:
+   kubectl get hpa {{ .Values.agentPython.name }}

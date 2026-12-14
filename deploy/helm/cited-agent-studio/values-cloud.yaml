@@ -1,0 +1,48 @@
+# =============================================================================
+# Cloud Kubernetes Profile (AWS EKS / GCP GKE / Azure AKS)
+# Usage:
+#   helm upgrade --install cited-agent ./deploy/helm/cited-agent-studio \
+#     -f ./deploy/helm/cited-agent-studio/values-cloud.yaml
+# =============================================================================
+
+global:
+  environment: cloud-prod
+
+gateway:
+  replicaCount: 3
+  authMode: oidc_jwks
+  corsOrigins: "https://agent.cloud.company.com"
+  rateLimitMax: 240
+
+agentPython:
+  replicaCount: 3
+  llmBaseUrl: "https://openrouter.ai/api/v1"
+  llmModel: "openai/gpt-4o-mini"
+  embeddingProvider: "openai_compatible"
+  embeddingBaseUrl: "https://openrouter.ai/api/v1"
+  embeddingModel: "openai/text-embedding-3-small"
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 12
+    targetCPUUtilizationPercentage: 65
+
+coreJava:
+  replicaCount: 3
+
+observability:
+  otelEnabled: true
+  otelTracesEndpoint: "http://otel-collector.observability.svc.cluster.local:4318/v1/traces"
+
+secrets:
+  # Managed by External Secrets Operator / Cloud Secret Manager in Cloud Prod
+  create: false
+  existingSecretName: "cited-agent-cloud-secrets"
+
+ingress:
+  enabled: true
+  className: nginx
+  host: agent.cloud.company.com
+  tls:
+    enabled: true
+    secretName: cited-agent-cloud-tls

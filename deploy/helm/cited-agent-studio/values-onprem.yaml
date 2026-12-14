@@ -1,0 +1,70 @@
+# =============================================================================
+# Air-Gapped / On-Premises Kubernetes Profile (K3s / OpenShift / Rancher)
+# Uses internal container registry, local Keycloak OIDC, and self-hosted vLLM/Ollama
+# Usage:
+#   helm upgrade --install cited-agent ./deploy/helm/cited-agent-studio \
+#     -f ./deploy/helm/cited-agent-studio/values-onprem.yaml
+# =============================================================================
+
+global:
+  environment: onprem-airgapped
+
+frontend:
+  replicaCount: 2
+  image:
+    repository: registry.internal.local/cited-agent-studio/frontend
+    tag: "0.1.0"
+
+gateway:
+  replicaCount: 2
+  image:
+    repository: registry.internal.local/cited-agent-studio/gateway-node
+    tag: "0.1.0"
+  authMode: oidc_jwks
+  oidcJwksUri: "https://keycloak.internal.local/realms/enterprise/protocol/openid-connect/certs"
+  oidcIssuer: "https://keycloak.internal.local/realms/enterprise"
+  oidcAudience: "cited-agent-studio"
+  corsOrigins: "https://agent.internal.local"
+  rateLimitMax: 100
+
+agentPython:
+  replicaCount: 2
+  image:
+    repository: registry.internal.local/cited-agent-studio/agent-python
+    tag: "0.1.0"
+  # OpenAI-compatible self-hosted LLM (vLLM / Ollama) — zero external internet egress
+  llmBaseUrl: "http://vllm-router.ai-infra.svc.cluster.local:8000/v1"
+  llmModel: "meta-llama/Llama-3.3-70B-Instruct"
+  embeddingProvider: "local"
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+
+coreJava:
+  replicaCount: 2
+  image:
+    repository: registry.internal.local/cited-agent-studio/core-java
+    tag: "0.1.0"
+
+observability:
+  otelEnabled: true
+  otelTracesEndpoint: "http://otel-collector.monitoring.svc.cluster.local:4318/v1/traces"
+
+secrets:
+  create: true
+  existingSecretName: "cited-agent-onprem-secrets"
+  databaseUrl: "postgresql://cited_agent:onprem_secret@postgres-pgvector.data.svc.cluster.local:5432/cited_agent_studio"
+  jdbcUrl: "jdbc:postgresql://postgres-pgvector.data.svc.cluster.local:5432/cited_agent_studio?currentSchema=core"
+  dbUser: "cited_agent"
+  dbPassword: "onprem_secret"
+  redisUrl: "redis://redis-master.data.svc.cluster.local:6379/0"
+  llmApiKey: "onprem-vllm-local-token"
+
+ingress:
+  enabled: true
+  className: traefik
+  host: agent.internal.local
+  tls:
+    enabled: true
+    secretName: cited-agent-internal-tls

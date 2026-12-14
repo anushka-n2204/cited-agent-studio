@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.agentPython.name }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.agentPython.name }}
+    {{- include "cited-agent-studio.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.agentPython.autoscaling.enabled }}
+  replicas: {{ .Values.agentPython.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Values.agentPython.name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Values.agentPython.name }}
+        {{- include "cited-agent-studio.labels" . | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/metrics"
+        prometheus.io/port: {{ .Values.agentPython.service.targetPort | quote }}
+    spec:
+      containers:
+        - name: agent-python
+          image: "{{ .Values.agentPython.image.repository }}:{{ .Values.agentPython.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - containerPort: {{ .Values.agentPython.service.targetPort }}
+              name: http
+          envFrom:
+            - configMapRef:
+                name: {{ .Release.Name }}-config
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cited-agent-studio.secretName" . }}
+                  key: DATABASE_URL
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cited-agent-studio.secretName" . }}
+                  key: REDIS_URL
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "cited-agent-studio.secretName" . }}
+                  key: LLM_API_KEY
+                  optional: true
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.agentPython.resources | nindent 12 }}

@@ -1,0 +1,31 @@
+{{- if .Values.agentPython.autoscaling.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ .Values.agentPython.name }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.agentPython.name }}
+    {{- include "cited-agent-studio.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ .Values.agentPython.name }}
+  minReplicas: {{ .Values.agentPython.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.agentPython.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.agentPython.autoscaling.targetCPUUtilizationPercentage }}
+    {{- if .Values.agentPython.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.agentPython.autoscaling.targetMemoryUtilizationPercentage }}
+    {{- end }}
+{{- end }}

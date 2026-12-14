@@ -1,0 +1,113 @@
+global:
+  environment: production
+  imagePullPolicy: IfNotPresent
+
+frontend:
+  name: cited-frontend
+  replicaCount: 2
+  image:
+    repository: ghcr.io/anushka-n2204/cited-agent-studio/frontend
+    tag: "0.1.0"
+  service:
+    port: 80
+    targetPort: 8080
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+gateway:
+  name: cited-gateway-node
+  replicaCount: 2
+  image:
+    repository: ghcr.io/anushka-n2204/cited-agent-studio/gateway-node
+    tag: "0.1.0"
+  service:
+    port: 4000
+    targetPort: 4000
+  authMode: oidc_jwks
+  oidcJwksUri: "https://auth.example.com/realms/cited-agent/protocol/openid-connect/certs"
+  oidcIssuer: "https://auth.example.com/realms/cited-agent"
+  oidcAudience: "cited-agent-studio"
+  corsOrigins: "https://studio.example.com"
+  rateLimitMax: 120
+  rateLimitWindow: "1 minute"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+agentPython:
+  name: cited-agent-python
+  replicaCount: 2
+  image:
+    repository: ghcr.io/anushka-n2204/cited-agent-studio/agent-python
+    tag: "0.1.0"
+  service:
+    port: 8000
+    targetPort: 8000
+  llmBaseUrl: "https://openrouter.ai/api/v1"
+  llmModel: "openai/gpt-4o-mini"
+  embeddingProvider: "auto"
+  embeddingBaseUrl: "https://openrouter.ai/api/v1"
+  embeddingModel: "openai/text-embedding-3-small"
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1536Mi
+
+coreJava:
+  name: cited-core-java
+  replicaCount: 2
+  image:
+    repository: ghcr.io/anushka-n2204/cited-agent-studio/core-java
+    tag: "0.1.0"
+  service:
+    port: 8081
+    targetPort: 8081
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1024Mi
+
+observability:
+  otelEnabled: true
+  otelTracesEndpoint: "http://cited-otel-collector:4318/v1/traces"
+
+secrets:
+  # Set create: false in production when using HashiCorp Vault / External Secrets Operator
+  create: false
+  existingSecretName: "cited-agent-studio-secrets"
+  databaseUrl: "postgresql://cited_agent:CHANGE_ME@postgres:5432/cited_agent_studio"
+  jdbcUrl: "jdbc:postgresql://postgres:5432/cited_agent_studio?currentSchema=core"
+  dbUser: "cited_agent"
+  dbPassword: "CHANGE_ME"
+  redisUrl: "redis://redis:6379/0"
+  llmApiKey: ""
+  jwtDevSecret: ""
+
+ingress:
+  enabled: true
+  className: nginx
+  host: studio.example.com
+  tls:
+    enabled: true
+    secretName: cited-agent-tls

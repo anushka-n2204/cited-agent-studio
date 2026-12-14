@@ -1,0 +1,13 @@
+apiVersion: v2
+name: cited-agent-studio
+description: Enterprise Verifiable AI Agent & Workflow Automation Platform (Cloud & On-Premises)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - ai-agent
+  - langgraph
+  - rag
+  - pgvector
+  - hitl
+  - opentelemetry
